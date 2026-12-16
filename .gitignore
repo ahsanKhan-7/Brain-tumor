@@ -6,4 +6,3 @@ __pycache__/
 .vercel
 venv/
 .venv/
-.claude/
