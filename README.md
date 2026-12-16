@@ -4,6 +4,27 @@
 
 Upload a brain MRI image. The app tells which of 4 classes it looks like (glioma, meningioma, pituitary tumor, no tumor), shows a heatmap of the area the model focused on, and an LLM explains the result in simple words with the type of doctor to visit. The LLM is not allowed to mention any medicine.
 
+## Architecture
+
+```mermaid
+sequenceDiagram
+    participant U as Browser (public/index.html)
+    participant A as FastAPI (api/index.py)
+    participant M as MobileNetV2 (ONNX Runtime)
+    participant L as LLM (Groq)
+    U->>A: POST /api/analyze with MRI image
+    A->>A: Preprocess to 224x224, check image quality
+    A->>M: Run inference on CPU
+    M-->>A: 4 class probabilities + feature maps
+    A->>A: Build CAM heatmap
+    A->>L: Result + grounded facts for that class
+    L-->>A: Plain language report, no medicines
+    A-->>U: Prediction, heatmap, report
+    U->>A: POST /api/chat for follow-up questions
+```
+
+Classes: `glioma`, `meningioma`, `pituitary tumor`, `no tumor`. If the LLM call fails, a built-in fallback report is used.
+
 ## Folder layout
     api/index.py       FastAPI backend (ONNX inference, heatmap, LLM report)
     public/index.html  Web page (upload, results, heatmap, report)
