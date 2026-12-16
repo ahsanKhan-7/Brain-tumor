@@ -6,3 +6,6 @@ __pycache__/
 .vercel
 venv/
 .venv/
+.pytest_cache/
+.coverage
+.ruff_cache/
