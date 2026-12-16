@@ -14,7 +14,7 @@ the model card and the health endpoint to say so (`eval/RESULTS.md`).
 **2. How did you detect the leak?**
 A 16x16 difference hash per image and the nearest training hash by Hamming distance
 (`eval/leakage_check.py`). Matches at 0 bits had a median pixel difference of 0, so they are
-real copies, not just similar slices. One copy even had a different label.
+real copies, not just similar slices. One near-copy (within 4 bits) even had a different label.
 
 **3. Why is the clean set so small, and what does that do to your conclusions?**
 Most of the test folder is duplicated. 40 images give a wide interval, and 33 of them are
