@@ -3,6 +3,9 @@
 Usage:
     python train/train.py --data path/to/dataset --epochs 7
 
+Recommended (no duplicate images across splits, epoch chosen on validation data):
+    python train/train.py --data path/to/dataset --epochs 7 --dedup
+
 Dataset layout (Kaggle "Brain Tumor Classification (MRI)" by Sartaj Bhuvaji):
     dataset/Training/<class>/*.jpg
     dataset/Testing/<class>/*.jpg
@@ -13,9 +16,9 @@ import random
 from pathlib import Path
 
 import numpy as np
+import timm
 import torch
 import torch.nn.functional as F
-import timm
 from PIL import Image
 from torchvision.transforms import v2
 
@@ -27,16 +30,49 @@ STD = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
 CLASSES = ["glioma_tumor", "meningioma_tumor", "no_tumor", "pituitary_tumor"]
 
 
-def load_split(folder: Path):
+def load_split(folder: Path, limit: int = 0):
     xs, ys = [], []
     for idx, name in enumerate(CLASSES):
-        for p in sorted((folder / name).glob("*")):
-            if p.suffix.lower() not in {".jpg", ".jpeg", ".png"}:
-                continue
+        files = [p for p in sorted((folder / name).glob("*")) if p.suffix.lower() in {".jpg", ".jpeg", ".png"}]
+        for p in files[:limit] if limit else files:
             img = Image.open(p).convert("RGB").resize((SIZE, SIZE), Image.BILINEAR)
             xs.append(torch.from_numpy(np.asarray(img).copy()).permute(2, 0, 1))
             ys.append(idx)
     return torch.stack(xs), torch.tensor(ys)
+
+
+def dhash(x_uint8: torch.Tensor, n: int = 16) -> torch.Tensor:
+    """16x16 difference hash per image, same idea as eval/leakage_check.py."""
+    gray = x_uint8.float().mean(1, keepdim=True)
+    small = F.interpolate(gray, size=(n, n + 1), mode="bilinear", align_corners=False)[:, 0]
+    return (small[:, :, 1:] > small[:, :, :-1]).flatten(1)
+
+
+def drop_duplicates(x_tr, y_tr, x_te, y_te, max_bits: int = 4):
+    """Remove test images that have a near-copy in training, and repeats inside the test set."""
+    h_tr, h_te = dhash(x_tr), dhash(x_te)
+    keep = []
+    seen = []
+    for i in range(len(h_te)):
+        if (h_tr != h_te[i]).sum(1).min() <= max_bits:
+            continue
+        if seen and (torch.stack(seen) != h_te[i]).sum(1).min() <= max_bits:
+            continue
+        seen.append(h_te[i])
+        keep.append(i)
+    keep_t = torch.tensor(keep, dtype=torch.long)
+    print(f"dedup: kept {len(keep)} of {len(h_te)} test images")
+    return x_te[keep_t], y_te[keep_t]
+
+
+def stratified_split(y, frac: float, seed: int = 0):
+    g = torch.Generator().manual_seed(seed)
+    val = torch.zeros(len(y), dtype=torch.bool)
+    for c in range(len(CLASSES)):
+        ids = (y == c).nonzero().flatten()
+        ids = ids[torch.randperm(len(ids), generator=g)]
+        val[ids[: max(1, int(len(ids) * frac))]] = True
+    return val
 
 
 def normalize(x_uint8):
@@ -73,15 +109,21 @@ def main():
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--mix_test", action="store_true",
                     help="move half of Testing (stratified) into training, evaluate on the other half")
+    ap.add_argument("--dedup", action="store_true",
+                    help="drop test images with a near-copy in training, and select the epoch on a validation split")
+    ap.add_argument("--val_frac", type=float, default=0.1, help="share of training held out for epoch selection (--dedup)")
+    ap.add_argument("--limit", type=int, default=0, help="images per class, for a quick smoke run")
+    ap.add_argument("--out", default=str(ROOT / "model"), help="where to write model.onnx and classes.json")
     ap.add_argument("--pretrained", default=str(ROOT / "train" / "mobilenetv2_100_pretrained.pth"))
     args = ap.parse_args()
 
     torch.manual_seed(0)
+    Path(args.out).mkdir(parents=True, exist_ok=True)
     random.seed(0)
     data = Path(args.data)
     print("Loading images...")
-    x_tr, y_tr = load_split(data / "Training")
-    x_te, y_te = load_split(data / "Testing")
+    x_tr, y_tr = load_split(data / "Training", args.limit)
+    x_te, y_te = load_split(data / "Testing", args.limit)
     if args.mix_test:
         g = torch.Generator().manual_seed(0)
         keep = torch.zeros(len(y_te), dtype=torch.bool)
@@ -91,7 +133,13 @@ def main():
             keep[ids[: len(ids) // 2]] = True  # these go to training
         x_tr, y_tr = torch.cat([x_tr, x_te[keep]]), torch.cat([y_tr, y_te[keep]])
         x_te, y_te = x_te[~keep], y_te[~keep]
-    print("train", tuple(x_tr.shape), "test", tuple(x_te.shape))
+    x_val, y_val = x_te, y_te  # old behaviour: epoch picked on the test set (optimistic)
+    if args.dedup:
+        x_te, y_te = drop_duplicates(x_tr, y_tr, x_te, y_te)
+        val = stratified_split(y_tr, args.val_frac)
+        x_val, y_val = x_tr[val], y_tr[val]
+        x_tr, y_tr = x_tr[~val], y_tr[~val]
+    print("train", tuple(x_tr.shape), "val", tuple(x_val.shape), "test", tuple(x_te.shape))
 
     model = timm.create_model("mobilenetv2_100", pretrained=False, num_classes=1000)
     if Path(args.pretrained).exists():
@@ -122,16 +170,17 @@ def main():
             opt.step()
             sched.step()
             total += loss.item() * len(idx)
-        acc, per_class = evaluate(model, x_te, y_te)
-        print(f"epoch {ep + 1}/{args.epochs} loss {total / len(x_tr):.4f} test_acc {acc:.4f} {per_class}", flush=True)
+        acc, per_class = evaluate(model, x_val, y_val)
+        name = "val_acc" if args.dedup else "test_acc"
+        print(f"epoch {ep + 1}/{args.epochs} loss {total / len(x_tr):.4f} {name} {acc:.4f} {per_class}", flush=True)
         if acc >= best:
             best = acc
-            torch.save(model.state_dict(), ROOT / "train" / "best.pth")
+            torch.save(model.state_dict(), Path(args.out) / "best.pth")
 
-    model.load_state_dict(torch.load(ROOT / "train" / "best.pth"))
+    model.load_state_dict(torch.load(Path(args.out) / "best.pth"))
     acc, per_class = evaluate(model, x_te, y_te)
     print("best test accuracy", acc, per_class)
-    export_onnx(model, acc, per_class)
+    export_onnx(model, acc, per_class, Path(args.out))
 
 
 class ExportWrap(torch.nn.Module):
@@ -147,10 +196,9 @@ class ExportWrap(torch.nn.Module):
         return logits, feats
 
 
-def export_onnx(model, acc, per_class):
+def export_onnx(model, acc, per_class, out: Path):
     model.eval()
-    out = ROOT / "model"
-    out.mkdir(exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     wrap = ExportWrap(model).eval()
     dummy = torch.randn(1, 3, SIZE, SIZE)
     torch.onnx.export(
