@@ -1,0 +1,26 @@
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["api"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 85
+
+[tool.ruff]
+line-length = 130
+target-version = "py311"
+extend-exclude = ["public"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "BLE", "S"]
+ignore = ["S101", "E501", "B008"]  # long prompt strings; File() is the FastAPI idiom
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "B"]
+"eval/*" = ["S"]
+"train/*" = ["S"]

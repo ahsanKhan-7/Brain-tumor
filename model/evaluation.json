@@ -1,0 +1,7 @@
+{
+  "measured_on": "2026-12-16",
+  "how": "python eval/evaluate.py --data <Sartaj Bhuvaji brain MRI dataset> --split heldout|clean",
+  "heldout_half_of_testing": {"images": 198, "accuracy": 0.904, "glioma_recall": 0.64},
+  "heldout_without_training_duplicates": {"images": 40, "accuracy": 0.55, "accuracy_95ci": [0.398, 0.693], "glioma_recall": 0.485},
+  "note": "78% of the held-out images have a pixel-identical twin in the training data, so 0.904 is mostly memory. The 40-image figure is the honest one and is mostly glioma. Educational demo, not a medical device."
+}

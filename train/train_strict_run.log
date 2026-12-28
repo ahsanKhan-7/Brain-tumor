@@ -8,6 +8,6 @@ epoch 5/7 loss 0.2717 test_acc 0.7893 {'glioma_tumor': 0.34, 'meningioma_tumor':
 epoch 6/7 loss 0.2543 test_acc 0.7995 {'glioma_tumor': 0.35, 'meningioma_tumor': 0.991, 'no_tumor': 1.0, 'pituitary_tumor': 0.824}
 epoch 7/7 loss 0.2480 test_acc 0.7970 {'glioma_tumor': 0.36, 'meningioma_tumor': 0.991, 'no_tumor': 1.0, 'pituitary_tumor': 0.797}
 best test accuracy 0.799492359161377 {'glioma_tumor': 0.35, 'meningioma_tumor': 0.991, 'no_tumor': 1.0, 'pituitary_tumor': 0.824}
-/home/claude/brain-tumor-ai/train/train.py:145: DeprecationWarning: You are using the legacy TorchScript-based ONNX export. Starting in PyTorch 2.9, the new torch.export-based ONNX exporter has become the default. Learn more about the new export logic: https://docs.pytorch.org/docs/stable/onnx_export.html. For exporting control flow: https://pytorch.org/tutorials/beginner/onnx/export_control_flow_model_to_onnx_tutorial.html
+<repo>/train/train.py:145: DeprecationWarning: You are using the legacy TorchScript-based ONNX export. Starting in PyTorch 2.9, the new torch.export-based ONNX exporter has become the default. Learn more about the new export logic: https://docs.pytorch.org/docs/stable/onnx_export.html. For exporting control flow: https://pytorch.org/tutorials/beginner/onnx/export_control_flow_model_to_onnx_tutorial.html
   torch.onnx.export(
-Exported to /home/claude/brain-tumor-ai/model
+Exported to <repo>/model

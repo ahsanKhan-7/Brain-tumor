@@ -1,6 +1,7 @@
-fastapi
-python-multipart
-httpx
-numpy
-pillow
-onnxruntime
+# Runtime, pinned to the versions the tests ran with. Dependabot proposes updates.
+fastapi==0.168.1
+python-multipart==0.0.34
+httpx==0.29.0
+numpy==2.5.5
+pillow==13.0.0
+onnxruntime==1.32.0
